@@ -9,6 +9,7 @@ import { WASH } from "@/components/art/sketch";
 import { ScrollFx } from "@/components/ScrollFx";
 import { BackLink, EmptyState } from "@/components/ui";
 import { VoteButton } from "./VoteButton";
+import { FeedbackForm, ReferralForm, SubscribeForm } from "./VisitorForms";
 
 const NUMERALS = ["一", "二", "三", "四", "五", "六", "七", "八", "九", "十"];
 const SECTION_WASHES = [WASH.sage, WASH.ochre, WASH.clay, WASH.river];
@@ -33,8 +34,7 @@ export default async function AlumniProfilePage({ params, searchParams }: PagePr
   ]);
   const isSelf = user?.id === id;
   const contactHref = (type: ContactType) => {
-    const target = `/alumni/${id}/contact?type=${type}`;
-    return user ? target : `/login?next=${encodeURIComponent(target)}`;
+    return user ? `/alumni/${id}/contact?type=${type}` : "#referral";
   };
   const canContact = p.acceptQuestion || p.acceptCoffee;
   const sections = story ? storySections(story.answers) : [];
@@ -135,6 +135,26 @@ export default async function AlumniProfilePage({ params, searchParams }: PagePr
                 <p className="mt-12 text-note text-ash">
                   最後更新：{new Date(story.updated_at).toLocaleDateString("zh-TW", { year: "numeric", month: "long", day: "numeric" })}
                 </p>
+
+                <section className="mt-16 border-t border-hairline pt-10" aria-labelledby="feedback-h">
+                  <h3 id="feedback-h" className="h-item">讀完這篇</h3>
+                  <p className="mt-2 text-meta text-ash">不需登入，也不會留下個人資料。</p>
+                  <div className="mt-6"><FeedbackForm alumniId={id} /></div>
+                </section>
+
+                {!isSelf && (
+                  <section id="referral" className="mt-14 scroll-mt-28 border-t border-hairline pt-10" aria-labelledby="referral-h">
+                    <h3 id="referral-h" className="h-item">想跟前輩聊聊</h3>
+                    <p className="mt-2 text-meta text-ash">想問{p.name}問題，或約 Coffee Chat，請留下資料。</p>
+                    <div className="mt-6"><ReferralForm alumniId={id} alumniName={p.name} /></div>
+                  </section>
+                )}
+
+                <section className="mt-14 border-t border-hairline pt-10" aria-labelledby="subscribe-h">
+                  <h3 id="subscribe-h" className="h-item">訂閱新故事</h3>
+                  <p className="mt-2 text-meta text-ash">有新的系友故事時，寄信通知你。</p>
+                  <div className="mt-6"><SubscribeForm /></div>
+                </section>
               </>
             ) : (
               <div className="mt-8">
