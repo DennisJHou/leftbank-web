@@ -62,3 +62,23 @@ export const QUESTION_MAX = 300;
 
 /** 每位學生 24 小時內最多送出幾則提問／咖啡邀請（避免大量寄信打擾系友） */
 export const DAILY_REQUEST_LIMIT = 5;
+
+/** 免登入訪客的身分標籤（文章回饋用） */
+export const VISITOR_IDENTITY_LABEL = {
+  high_school: "高中生",
+  psych_student: "心理系學生",
+  other_major: "外系學生",
+  alumni: "系友／業界人士",
+} as const;
+export type VisitorIdentity = keyof typeof VISITOR_IDENTITY_LABEL;
+
+export const HELPFUL_LABEL = { yes: "有幫助", somewhat: "還好", no: "沒幫助" } as const;
+export type Helpful = keyof typeof HELPFUL_LABEL;
+
+export type ReferralStatus = "new" | "referred" | "declined" | "closed";
+export const REFERRAL_STATUS_LABEL: Record<ReferralStatus, string> = {
+  new: "待處理",
+  referred: "已轉介",
+  declined: "不轉介",
+  closed: "已結案",
+};

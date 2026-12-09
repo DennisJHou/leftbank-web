@@ -177,3 +177,19 @@ export async function resetAdminPassword(_: FormState, fd: FormData): Promise<Fo
   revalidatePath("/admin/admins");
   return { ok: "已重設密碼，該帳號的登入已全部登出。" };
 }
+
+// ─── 轉介申請（訪客填寫，團隊審核） ────────────────────
+
+/** 更新轉介申請的狀態與備註（FormData：id、status、note） */
+export async function updateReferral(fd: FormData) {
+  await requireAdmin();
+  const id = String(fd.get("id") ?? "");
+  const status = String(fd.get("status") ?? "");
+  if (!["new", "referred", "declined", "closed"].includes(status)) return;
+  const note = String(fd.get("note") ?? "").trim().slice(0, 500) || null;
+  await query(
+    "update referral_requests set status = $2, note = $3, handled_at = case when $2 = 'new' then null else now() end where id = $1",
+    [id, status, note],
+  );
+  revalidatePath("/admin/referrals");
+}
