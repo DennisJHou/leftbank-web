@@ -5,6 +5,7 @@ import { revalidatePath } from "next/cache";
 import { one, query } from "@/lib/db";
 import { requestRespondedEmail } from "@/lib/mail";
 import { REQUEST_STATUS_LABEL, type ContactType, type RequestStatus } from "@/lib/constants";
+import { watchIp } from "@/lib/rate-limit";
 import type { FormState } from "./auth";
 
 type Action = "accept" | "decline" | "complete";
@@ -26,6 +27,7 @@ export async function respondToRequest(_: FormState, fd: FormData): Promise<Form
       where r.token = $1`,
     [token],
   );
+  if (!req) await watchIp("invalid-token", 100, 900);
   if (!req) return { error: "找不到這筆邀請，連結可能不完整。" };
   revalidatePath(`/r/${token}`);
 

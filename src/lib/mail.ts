@@ -1,6 +1,7 @@
 import "server-only";
 import nodemailer, { type Transporter } from "nodemailer";
 import { query } from "./db";
+import { watchTotal } from "./rate-limit";
 import { CONTACT_TYPE_LABEL, MEETING_MODE_LABEL, RESPONSE_DAYS, type ContactType } from "./constants";
 
 export function appUrl(path = "") {
@@ -51,6 +52,28 @@ function getTransporter() {
 
 type Mail = { to: string; subject: string; html: string; kind: string; replyTo?: string };
 
+/** 正式環境的寄信紀錄不留可用的連結（看得到資料庫的人就能拿來登入）；本機要留著給 /dev/mailbox 測試 */
+const forLog = (html: string) =>
+  process.env.NODE_ENV === "production" ? html.replace(/(token=|\/r\/)[A-Za-z0-9_-]{20,}/g, "$1REDACTED") : html;
+
+/** 寄信量接近每日額度（MAIL_DAILY_LIMIT，預設 500）的 70%，或開始寄信失敗時，通知管理員。一天各一次 */
+async function watchMailVolume(status: "sent" | "failed" | "logged") {
+  const limit = Number(process.env.MAIL_DAILY_LIMIT) || 500;
+  const near = status !== "failed" && (await watchTotal("mail-volume", Math.ceil(limit * 0.7), 86400));
+  const failing = status === "failed" && (await watchTotal("mail-failures", 5, 86400));
+  const to = process.env.SUPER_ADMIN_EMAIL;
+  if ((!near && !failing) || !to) return;
+  await sendMail({
+    to,
+    kind: "alert",
+    subject: near ? "寄信量接近每日上限｜左岸計畫" : "寄信開始失敗｜左岸計畫",
+    html: layout(
+      near ? "寄信量接近每日上限" : "寄信開始失敗",
+      para(near ? `24 小時內已寄出約 ${Math.ceil(limit * 0.7)} 封信（上限設定為 ${limit}）。額度用完後，新註冊的人會收不到驗證信。` : "24 小時內已有 5 封信寄送失敗，新註冊的人可能收不到驗證信。請檢查寄信服務。"),
+    ),
+  });
+}
+
 /** 寄信並記錄。沒有設定 SMTP 時只寫進 email_log（本機可在 /dev/mailbox 查看）。寄信失敗不會讓主要流程失敗。 */
 export async function sendMail(mail: Mail) {
   let status: "sent" | "failed" | "logged" = "logged";
@@ -77,8 +100,9 @@ export async function sendMail(mail: Mail) {
   }
   await query(
     "insert into email_log (to_email, reply_to, subject, kind, html, status, error) values ($1, $2, $3, $4, $5, $6, $7)",
-    [mail.to, mail.replyTo ?? null, mail.subject, mail.kind, mail.html, status, error],
+    [mail.to, mail.replyTo ?? null, mail.subject, mail.kind, forLog(mail.html), status, error],
   );
+  await watchMailVolume(status);
   return status !== "failed";
 }
 

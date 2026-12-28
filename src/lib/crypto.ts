@@ -18,12 +18,21 @@ export async function hashPassword(password: string) {
   return `scrypt$${COST}$${salt.toString("base64url")}$${key.toString("base64url")}`;
 }
 
-export async function verifyPassword(password: string, stored: string | null | undefined) {
-  if (!stored) return false;
+let dummyHash: Promise<string> | undefined;
+
+export async function verifyPassword(password: string, stored: string | null | undefined): Promise<boolean> {
+  if (!stored) {
+    // 帳號不存在時也做一次同樣成本的運算，避免用回應時間判斷哪些 email 有註冊
+    dummyHash ??= hashPassword(randomToken());
+    await verifyPassword(password, await dummyHash);
+    return false;
+  }
   const [algo, n, salt, hash] = stored.split("$");
   if (algo !== "scrypt" || !salt || !hash) return false;
+  const N = Number(n);
+  if (!Number.isInteger(N) || N < COST || N > 1 << 20) return false;
   const expected = Buffer.from(hash, "base64url");
-  const key = await scryptAsync(password, Buffer.from(salt, "base64url"), Number(n));
+  const key = await scryptAsync(password, Buffer.from(salt, "base64url"), N);
   return key.length === expected.length && timingSafeEqual(key, expected);
 }
 

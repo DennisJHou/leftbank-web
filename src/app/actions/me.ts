@@ -3,12 +3,13 @@
 import { after } from "next/server";
 import { revalidatePath } from "next/cache";
 import { one, pgArray, query, tx } from "@/lib/db";
-import { getCurrentUser, requireUser } from "@/lib/auth";
+import { createSession, destroyAllSessions, getCurrentUser, requireUser } from "@/lib/auth";
 import { hashPassword, verifyPassword } from "@/lib/crypto";
 import { FIELD_CATEGORIES, PASSWORD_MIN } from "@/lib/constants";
 import { parseEducationForm, validateEducationForIdentity } from "@/lib/education-form";
 import { deleteImage, InvalidImageError, saveImage, validateImage } from "@/lib/storage";
 import { refreshProfileTags } from "@/lib/recommend";
+import { allow, TOO_MANY } from "@/lib/rate-limit";
 import { refreshPublicData } from "@/lib/public-cache";
 import type { FormState } from "./auth";
 
@@ -26,11 +27,17 @@ export async function changePassword(_: FormState, fd: FormData): Promise<FormSt
   const user = await requireUser("/me");
   const current = String(fd.get("current") ?? "");
   const next = String(fd.get("next") ?? "");
+  if (!(await allow("change-password", user.id, 10, 900))) return { error: TOO_MANY };
+  if (current.length > 200) return { error: "目前的密碼不正確。" };
+  if (next.length > 200) return { error: "新密碼請在 200 字以內。" };
   const row = await one<{ password_hash: string }>("select password_hash from users where id = $1", [user.id]);
   if (!(await verifyPassword(current, row?.password_hash))) return { error: "目前的密碼不正確。" };
   if (next.length < PASSWORD_MIN) return { error: `新密碼至少需要 ${PASSWORD_MIN} 個字元。` };
   await query("update users set password_hash = $2 where id = $1", [user.id, await hashPassword(next)]);
-  return { ok: "密碼已更新。" };
+  // 其他裝置全部登出，目前這台重新登入
+  await destroyAllSessions(user.id);
+  await createSession(user.id);
+  return { ok: "密碼已更新，其他裝置的登入已全部登出。" };
 }
 
 export async function updateEducation(_: FormState, fd: FormData): Promise<FormState> {
@@ -111,6 +118,7 @@ export async function uploadPhoto(_: FormState, fd: FormData): Promise<FormState
   const user = await getCurrentUser();
   if (!user) return { error: "請重新登入。" };
   if (!user.identity.canBeListed) return { error: "系友或審核通過的老師才能上傳照片。" };
+  if (!(await allow("photo", user.id, 20, 3600))) return { error: TOO_MANY };
   const file = fd.get("photo") as File | null;
   const err = validateImage(file);
   if (err) return { error: err };

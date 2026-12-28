@@ -16,9 +16,15 @@ function gateOk(req: NextRequest, password: string): boolean {
   }
 }
 
+const SCAN_PATH = /^\/(\.(?!well-known)|wp-|wordpress|phpmyadmin|cgi-bin)|\.(php|asp|aspx|jsp)$/i;
+
 /** 後台的第一道關卡：沒有後台 cookie 就導向後台登入頁（真正的權限檢查在每個頁面與動作裡） */
 export function proxy(req: NextRequest) {
   const { pathname } = req.nextUrl;
+
+  // 掃描工具才會找的路徑，以及帶空字元的網址：直接回應，不進網站程式。只擋這個請求，不封鎖來源
+  if (SCAN_PATH.test(pathname)) return new NextResponse("Not found", { status: 404 });
+  if (/%00/.test(req.nextUrl.pathname + req.nextUrl.search)) return new NextResponse("Bad request", { status: 400 });
 
   const gate = process.env.SITE_GATE_PASSWORD;
   if (gate && !pathname.startsWith("/api/cron") && pathname !== "/api/agent/run" && !gateOk(req, gate)) {

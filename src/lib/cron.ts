@@ -47,6 +47,13 @@ export async function runDailyJobs() {
   await query("delete from sessions where expires_at < now()");
   await query("delete from admin_sessions where expires_at < now()");
   await query("delete from auth_tokens where expires_at < now() - interval '7 days'");
+  await query("delete from rate_limits where reset_at < now()");
+  await query("delete from security_events where created_at < now() - interval '30 days'");
+  // 舊的寄信紀錄還留著可用的連結：只抹掉連結裡的 token，其他內容保留
+  await query(
+    `update email_log set html = regexp_replace(html, '(token=|/r/)[A-Za-z0-9_-]{20,}', '\\1REDACTED', 'g')
+      where html ~ '(token=|/r/)[A-Za-z0-9_-]{20,}' and created_at < now() - interval '1 day'`,
+  );
 
   return { overdue: overdue.length, followups: followups.length, stuckAgentRuns: stuck.length };
 }
