@@ -13,7 +13,7 @@ export const STEP_ORDER: StepKey[] = ["profile", "stories", "resources", "plan"]
 export const ROUTE_LABEL: Record<Route, { title: string; text: string }> = {
   clarify_first: {
     title: "先和人聊聊，再看分數",
-    text: "這次的作答方式，讓分數不太能代表你真實的狀況。比起直接給建議，先和一個人聊聊會更有幫助。",
+    text: "這次的作答方式，讓分數不太能代表你真實的狀況。下面的建議先當作參考，也很推薦找一個人聊聊。",
   },
   counseling: {
     title: "建議找心理師一起談",
@@ -58,7 +58,14 @@ export const REFERRAL = {
   },
 } as const;
 
-export const FALLBACK_TEXT = "這次沒有整理出個人化的建議，先依你的結果推薦下面的服務與系友。";
+/** 沒有生涯報告時，一定要告訴學生發生什麼事、可以怎麼做 */
+export const NO_REPORT_TEXT = {
+  failed: "AI 生涯報告這次沒有產生成功。你的作答與分數都已經存好，按「再試一次」就會重新整理，不用重新作答。",
+  exhausted: "AI 生涯報告重試後還是沒有成功。你的作答與分數都已經存好，可以晚一點按下方的「重新測驗」再做一次；也可以先看看下面的建議。",
+  ready: "這份結果還沒有 AI 生涯報告，按右邊的按鈕就會開始整理，不用重新作答。",
+  unavailable: "AI 生涯報告目前暫停提供，先依你的結果推薦下面的服務與系友。",
+  quota: "你最近 30 天的 AI 生涯報告次數已經用完，先依你的結果推薦下面的服務與系友。",
+} as const;
 
 export const COMPONENT_LABEL: Record<Component, string> = {
   individualized_feedback: "個別化解釋",

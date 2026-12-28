@@ -10,7 +10,7 @@ import { FIELD_CATEGORIES } from "@/lib/constants";
 import { cddqTags } from "@/lib/tagging";
 import { saveUserTags } from "@/lib/recommend";
 import { diagnose } from "@/lib/diagnosis";
-import { createRun, latestRun, runCount } from "@/lib/agent/store";
+import { canRetryRun, createRun, latestRun } from "@/lib/agent/store";
 import { originFromHeaders, triggerRun } from "@/lib/agent/trigger";
 import type { Timing } from "@/lib/agent/types";
 
@@ -54,7 +54,7 @@ export async function submitCddq(payload: {
   );
   await saveUserTags(user!.id, "cddq", cddqTags(answers, scores));
 
-  const run = await createRun(row!.id, user!.id, diagnosis);
+  const run = await createRun(row!.id, user!.id);
   if (run.status === "queued") {
     const origin = await originFromHeaders();
     after(() => triggerRun(run.id, origin));
@@ -81,17 +81,17 @@ function cleanTiming(t: { started_at?: string; per_item_ms?: Record<string, numb
   return out;
 }
 
-/** 學生端「再試一次」：每次作答只能手動重試 1 次 */
+/** 學生端「再試一次」：失敗的可以手動重試 1 次；當時被略過、現在可以產生的也從這裡開始 */
 export async function retryAgent(sessionId: string): Promise<{ error: string } | { ok: true }> {
   const user = await getCurrentUser();
   if (!user) return { error: "請重新登入。" };
   const s = await getOwnSession(sessionId, user.id);
   if (!s || s.kind !== "cddq") return { error: "找不到這份結果。" };
   const last = await latestRun(sessionId);
-  if (!last || (last.status !== "failed" && last.status !== "fallback")) return { error: "目前不需要重試。" };
-  if ((await runCount(sessionId)) >= 2) return { error: "這份結果已經重試過了。" };
+  if (!last || !(await canRetryRun(last))) return { error: "目前無法重試，請重新整理頁面看看最新狀態。" };
   if (!s.diagnosis) return { error: "找不到這份結果。" };
-  const run = await createRun(sessionId, user.id, s.diagnosis, last.attempt + 1);
+  const run = await createRun(sessionId, user.id, last.status === "skipped" ? last.attempt : last.attempt + 1);
+  if (run.status === "skipped") return { error: "目前無法產生 AI 生涯報告，請晚一點再試。" };
   if (run.status === "queued") {
     const origin = await originFromHeaders();
     after(() => triggerRun(run.id, origin));

@@ -7,6 +7,7 @@ import { one, query } from "@/lib/db";
 import { getCurrentUser } from "@/lib/auth";
 import { STORY_FREE, STORY_QUESTIONS, validateStory, type StoryAnswers } from "@/lib/story-questions";
 import { refreshStoryTags } from "@/lib/recommend";
+import { refreshPublicData } from "@/lib/public-cache";
 import type { FormState } from "./auth";
 
 const ANSWER_MAX = 3000;
@@ -44,6 +45,7 @@ export async function saveStory(_: FormState, fd: FormData): Promise<FormState> 
     ]);
   }
   after(() => refreshStoryTags(user.id));
+  refreshPublicData();
   revalidatePath("/");
   revalidatePath(`/alumni/${user.id}`);
   redirect("/me/story?saved=1");
@@ -54,6 +56,7 @@ export async function deleteStory(): Promise<FormState> {
   if (!user) return { error: "請重新登入。" };
   await query("delete from stories where user_id = $1 and campaign_id is null", [user.id]);
   after(() => refreshStoryTags(user.id));
+  refreshPublicData();
   revalidatePath("/");
   redirect("/me/story?deleted=1");
 }

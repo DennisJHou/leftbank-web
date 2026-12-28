@@ -9,6 +9,7 @@ import { FIELD_CATEGORIES, PASSWORD_MIN } from "@/lib/constants";
 import { parseEducationForm, validateEducationForIdentity } from "@/lib/education-form";
 import { deleteImage, InvalidImageError, saveImage, validateImage } from "@/lib/storage";
 import { refreshProfileTags } from "@/lib/recommend";
+import { refreshPublicData } from "@/lib/public-cache";
 import type { FormState } from "./auth";
 
 export async function updateName(_: FormState, fd: FormData): Promise<FormState> {
@@ -16,6 +17,7 @@ export async function updateName(_: FormState, fd: FormData): Promise<FormState>
   const name = String(fd.get("name") ?? "").trim();
   if (!name || name.length > 40) return { error: "姓名請填 1–40 字。" };
   await query("update users set name = $2 where id = $1", [user.id, name]);
+  refreshPublicData();
   revalidatePath("/", "layout");
   return { ok: "已更新姓名。" };
 }
@@ -56,6 +58,7 @@ export async function updateEducation(_: FormState, fd: FormData): Promise<FormS
       );
     }
   });
+  refreshPublicData();
   revalidatePath("/me");
   return { ok: "已更新學歷。你的身分會依照學歷自動判斷。" };
 }
@@ -98,6 +101,7 @@ export async function updatePublicProfile(_: FormState, fd: FormData): Promise<F
     [user.id, title, pgArray(fields), company, show, question, coffee, talk, JSON.stringify(visibility)],
   );
   after(() => refreshProfileTags(user.id));
+  refreshPublicData();
   revalidatePath("/me");
   revalidatePath("/alumni");
   return { ok: show ? "已儲存。你的頁面已出現在系友園地。" : "已儲存。你目前沒有出現在系友園地。" };
@@ -124,6 +128,7 @@ export async function uploadPhoto(_: FormState, fd: FormData): Promise<FormState
     [user.id, url],
   );
   await deleteImage(old?.photo_url);
+  refreshPublicData();
   revalidatePath("/", "layout");
   return { ok: "照片已更新。" };
 }
@@ -134,6 +139,7 @@ export async function removePhoto(): Promise<FormState> {
   const old = await one<{ photo_url: string | null }>("select photo_url from alumni_profiles where user_id = $1", [user.id]);
   await query("update alumni_profiles set photo_url = null, updated_at = now() where user_id = $1", [user.id]);
   await deleteImage(old?.photo_url);
+  refreshPublicData();
   revalidatePath("/", "layout");
   return { ok: "已移除照片。" };
 }

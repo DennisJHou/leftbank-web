@@ -18,7 +18,7 @@
   "dependencies": {
     "@anthropic-ai/sdk": "^0.137.0",
     "@electric-sql/pglite": "^0.5.11",
-    "next": "^16.4.2",
+    "next": "^16.5.1",
     "nodemailer": "^10.1.7",
     "postgres": "^3.4.9",
     "react": "^19.3.1",

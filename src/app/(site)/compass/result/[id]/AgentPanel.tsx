@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useEffect, useRef, useState, useTransition } from "react";
 import { retryAgent } from "@/app/actions/compass";
 import { SUBSCALES } from "@/lib/cddq";
-import { FALLBACK_TEXT, STEP_LABELS, STEP_ORDER } from "@/lib/agent/copy";
+import { NO_REPORT_TEXT, STEP_LABELS, STEP_ORDER } from "@/lib/agent/copy";
 import { EVIDENCE_LABEL, EVIDENCE_TEXT, type Evidence } from "@/lib/diagnosis-config";
 import type { AgentStatusPayload, PlanAlumni, ResolvedPlan } from "@/lib/agent/types";
 import { renderPlanImage, type PlanImageMeta } from "@/components/compass/planImage";
@@ -12,10 +12,12 @@ import { References } from "@/components/compass/References";
 
 const NUMERALS = ["一", "二", "三"];
 const POLL_MS = 2000;
+/** 連續這麼多次查不到進度，就告訴學生連線有問題 */
+const POLL_FAILS = 5;
 
 /**
  * 生涯報告面板：Agent 執行中時每 2 秒輪詢進度；完成後顯示生涯報告；
- * 失敗、略過時顯示 fallback（由伺服器端渲染好的固定推薦）。推薦系友兩種情況都顯示在最後。
+ * 失敗、略過時說明原因並提供重試，再顯示 fallback（由伺服器端渲染好的固定推薦）。推薦系友兩種情況都顯示在最後。
  */
 export function AgentPanel({
   sessionId,
@@ -33,6 +35,7 @@ export function AgentPanel({
   const [state, setState] = useState(initial);
   const [retrying, startRetry] = useTransition();
   const [retryError, setRetryError] = useState<string | null>(null);
+  const [pollFails, setPollFails] = useState(0);
   const live = state.status === "queued" || state.status === "running";
 
   useEffect(() => {
@@ -41,9 +44,14 @@ export function AgentPanel({
     const tick = async () => {
       try {
         const res = await fetch(`/api/agent/status/${sessionId}`, { cache: "no-store" });
-        if (res.ok && !stop) setState(await res.json());
+        if (!res.ok) throw new Error(`status ${res.status}`);
+        const next = (await res.json()) as AgentStatusPayload;
+        if (stop) return;
+        setState(next);
+        setPollFails(0);
       } catch {
-        // 網路暫時中斷就下次再試
+        // 暫時中斷就下次再試；連續失敗會在畫面上提示
+        if (!stop) setPollFails((n) => n + 1);
       }
     };
     const t = setInterval(tick, POLL_MS);
@@ -53,32 +61,63 @@ export function AgentPanel({
     };
   }, [live, sessionId]);
 
-  if (live) return <Progress state={state} />;
+  if (live) {
+    return (
+      <div>
+        {pollFails >= POLL_FAILS && (
+          <div className="notice notice-error mb-6 flex flex-wrap items-center justify-between gap-4" role="alert">
+            <span>暫時查不到報告的進度，可能是網路不穩或登入已過期。你的作答已經存好，重新整理頁面就能繼續。</span>
+            <button type="button" className="btn btn-sm" onClick={() => window.location.reload()}>
+              重新整理
+            </button>
+          </div>
+        )}
+        <Progress state={state} />
+      </div>
+    );
+  }
 
   if (state.status === "succeeded" && state.plan) {
     return <PlanView plan={state.plan} imageMeta={imageMeta} alumni={alumni} />;
   }
 
+  const failed = state.status === "failed" || state.status === "fallback";
+  const message = failed
+    ? state.canRetry
+      ? NO_REPORT_TEXT.failed
+      : NO_REPORT_TEXT.exhausted
+    : state.status === "skipped"
+      ? state.canRetry
+        ? NO_REPORT_TEXT.ready
+        : NO_REPORT_TEXT[state.skipReason ?? "unavailable"]
+      : null;
+
+  const retry = () =>
+    startRetry(async () => {
+      setRetryError(null);
+      try {
+        const r = await retryAgent(sessionId);
+        if ("error" in r) setRetryError(r.error);
+        else {
+          setPollFails(0);
+          setState({ status: "queued", steps: [], plan: null, canRetry: false });
+        }
+      } catch {
+        setRetryError("連線失敗，請檢查網路後再按一次。");
+      }
+    });
+
   return (
     <div>
-      {(state.status === "failed" || state.status === "fallback") && (
-        <div className="notice mb-10 flex flex-wrap items-center justify-between gap-4">
-          <span>{FALLBACK_TEXT}</span>
+      {message && (
+        <div
+          className={`notice mb-10 flex flex-wrap items-center justify-between gap-4 ${failed ? "notice-error" : ""}`}
+          role={failed ? "alert" : "status"}
+        >
+          <span>{message}</span>
           {state.canRetry && (
-            <button
-              type="button"
-              className="btn btn-sm"
-              disabled={retrying}
-              onClick={() =>
-                startRetry(async () => {
-                  setRetryError(null);
-                  const r = await retryAgent(sessionId);
-                  if ("error" in r) setRetryError(r.error);
-                  else setState({ status: "queued", steps: [], plan: null, canRetry: false });
-                })
-              }
-            >
-              {retrying ? "重新整理中…" : "再試一次"}
+            <button type="button" className="btn btn-sm" disabled={retrying} onClick={retry}>
+              {retrying ? "處理中…" : failed ? "再試一次" : "產生 AI 生涯報告"}
             </button>
           )}
           {retryError && <span className="w-full text-note text-error">{retryError}</span>}

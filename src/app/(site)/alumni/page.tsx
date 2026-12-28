@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { Suspense } from "react";
 import { getCurrentUser } from "@/lib/auth";
-import { countDirectory, listDirectory } from "@/lib/queries";
+import { cachedDirectory, cachedDirectoryCount } from "@/lib/public-cache";
 import { NameCard } from "@/components/NameCard";
 import { ScrollFx } from "@/components/ScrollFx";
 import { CoffeeSketch } from "@/components/art/CoffeeSketch";
@@ -16,8 +16,8 @@ export default async function AlumniPage({ searchParams }: PageProps<"/alumni">)
   const filter = get("filter");
   const loggedIn = getCurrentUser().then(Boolean);
   const [total, people] = await Promise.all([
-    countDirectory(),
-    listDirectory(
+    cachedDirectoryCount(),
+    cachedDirectory(
       { q: get("q").slice(0, 50), field: get("field"), question: filter === "question", coffee: filter === "coffee", talk: filter === "talk" },
       loggedIn,
     ),

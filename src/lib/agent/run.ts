@@ -34,8 +34,21 @@ class PlanRejected extends Error {
   }
 }
 
-/** 執行一個 run。同一個 run 被觸發兩次時，只有第一次會真的執行。 */
+/** 執行一個 run。準備階段（讀資料、更新進度）出錯也一定標成失敗，不會永遠停在「執行中」。 */
 export async function runAgent(runId: string): Promise<void> {
+  try {
+    await executeRun(runId);
+  } catch (e) {
+    console.error("[agent] run crashed", runId, e);
+    await query(
+      "update agent_runs set status = 'failed', error = $2, finished_at = now() where id = $1 and status in ('queued', 'running')",
+      [runId, e instanceof Error ? e.message.slice(0, 500) : String(e)],
+    );
+  }
+}
+
+/** 同一個 run 被觸發兩次時，只有第一次會真的執行。 */
+async function executeRun(runId: string): Promise<void> {
   const run = await one<{ id: string; session_id: string; user_id: string }>(
     `update agent_runs set status = 'running', started_at = now(), model = $2
       where id = $1 and status = 'queued' returning id, session_id, user_id`,

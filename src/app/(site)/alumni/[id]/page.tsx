@@ -1,7 +1,8 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { getCurrentUser } from "@/lib/auth";
-import { activeRequest, getPublicProfile, getPublishedStory, hasVoted } from "@/lib/queries";
+import { activeRequest, hasVoted } from "@/lib/queries";
+import { cachedProfile, cachedStory } from "@/lib/public-cache";
 import { storySections } from "@/lib/story-questions";
 import { CONTACT_TYPE_LABEL, REQUEST_STATUS_LABEL, type ContactType, type RequestStatus } from "@/lib/constants";
 import { NameCard } from "@/components/NameCard";
@@ -15,7 +16,7 @@ const SECTION_WASHES = [WASH.sage, WASH.ochre, WASH.clay, WASH.river];
 
 export async function generateMetadata({ params }: PageProps<"/alumni/[id]">) {
   const { id } = await params;
-  const p = await getPublicProfile(id, false);
+  const p = await cachedProfile(id, false);
   return { title: p ? p.name : "系友" };
 }
 
@@ -23,11 +24,11 @@ export default async function AlumniProfilePage({ params, searchParams }: PagePr
   const { id } = await params;
   const { sent } = await searchParams;
   const user = await getCurrentUser();
-  const p = await getPublicProfile(id, Boolean(user));
+  const p = await cachedProfile(id, Boolean(user));
   if (!p) notFound();
 
   const [story, pending, voted] = await Promise.all([
-    getPublishedStory(id),
+    cachedStory(id),
     user ? activeRequest(user.id, id) : null,
     user ? hasVoted(user.id, id) : false,
   ]);

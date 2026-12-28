@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { getSiteContent, latestStories } from "@/lib/queries";
+import { cachedLatestStories, cachedSiteContent } from "@/lib/public-cache";
 import { ITEMS } from "@/lib/cddq";
 import { StoryCard } from "@/components/StoryCard";
 import { Arrow, EmptyState } from "@/components/ui";
@@ -25,7 +25,7 @@ const NUMERALS = ["一", "二", "三"];
 const DILEMMA_WASHES = [WASH.sage, WASH.ochre, WASH.clay];
 
 export default async function HomePage() {
-  const [c, stories] = await Promise.all([getSiteContent(), latestStories(3)]);
+  const [c, stories] = await Promise.all([cachedSiteContent(), cachedLatestStories(3)]);
   const dilemmas = [1, 2, 3].map((i) => ({ who: c[`about.dilemma${i}.who`], text: c[`about.dilemma${i}.text`] }));
   const title = columns(c["hero.tagline"]);
   const subtitle = columns(c["hero.subtitle"] ?? "");

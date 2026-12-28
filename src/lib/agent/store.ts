@@ -29,12 +29,12 @@ export const initialSteps = (): Step[] => STEP_ORDER.map((key) => ({ key, status
 
 /**
  * 為一次 CDDQ 作答建立 Agent 執行。以下情況直接標成 skipped（結果頁顯示固定推薦，不出現「名額已滿」之類的字）：
- * 宣傳期外或預算用完、30 天內次數用完、分流為「先釐清」。
+ * 宣傳期外或預算用完、30 天內次數用完。
+ * 作答太快或幾乎都同分（分流為「先釐清」）也照樣產生生涯報告，只在結果頁提醒這份結果僅供參考。
  */
-export async function createRun(sessionId: string, userId: string, diagnosis: Diagnosis, attempt = 1) {
+export async function createRun(sessionId: string, userId: string, attempt = 1) {
   let skip: string | null = null;
-  if (diagnosis.route === "clarify_first") skip = "clarify_first";
-  else if ((await aiAvailability()) !== "open") skip = "unavailable";
+  if ((await aiAvailability()) !== "open") skip = "unavailable";
   else if (attempt === 1) {
     const used = await one<{ n: number }>(
       "select count(*)::int as n from agent_runs where user_id = $1 and attempt = 1 and status <> 'skipped' and created_at > now() - interval '30 days'",
@@ -81,11 +81,34 @@ export async function resolvePlan(plan: AgentPlan, prevSalient?: string[] | null
   };
 }
 
+/** 函式最長執行 5 分鐘；超過 6 分鐘還沒結束，就是中途被中斷了 */
+const STALE_MINUTES = 6;
+
+/** 中斷的執行標成失敗，讓學生看到錯誤訊息並能重試，而不是一直停在「正在為你整理」 */
+async function failIfStale(run: AgentRun): Promise<AgentRun> {
+  if (run.status !== "queued" && run.status !== "running") return run;
+  if (Date.now() - new Date(run.created_at).getTime() < STALE_MINUTES * 60_000) return run;
+  const failed = await one<AgentRun>(
+    `update agent_runs set status = 'failed', error = coalesce(error, 'timeout (stale)'), finished_at = now()
+      where id = $1 and status in ('queued', 'running') returning *`,
+    [run.id],
+  );
+  return failed ?? (await latestRun(run.session_id)) ?? run;
+}
+
+/** 可以由學生手動（重新）產生：失敗且還沒重試過；或當時被略過（例如舊規則的「作答太快」）而現在已經可以產生 */
+export async function canRetryRun(run: AgentRun): Promise<boolean> {
+  if (run.status === "failed" || run.status === "fallback") return (await runCount(run.session_id)) < 2;
+  if (run.status !== "skipped" || run.error === "quota") return false;
+  return (await aiAvailability()) === "open";
+}
+
 /** 結果頁輪詢用：只回本人的狀態 */
 export async function statusFor(sessionId: string, userId: string): Promise<AgentStatusPayload | null> {
   const s = await one<{ id: string; created_at: Date }>("select id, created_at from compass_sessions where id = $1 and user_id = $2", [sessionId, userId]);
   if (!s) return null;
-  const run = await latestRun(sessionId);
+  const latest = await latestRun(sessionId);
+  const run = latest && (await failIfStale(latest));
   if (!run) return { status: "none", steps: [], plan: null, canRetry: false };
   let plan: ResolvedPlan | null = null;
   if (run.status === "succeeded" && run.result) {
@@ -96,8 +119,13 @@ export async function statusFor(sessionId: string, userId: string): Promise<Agen
     );
     plan = await resolvePlan(run.result, prev?.diagnosis?.salient ?? null);
   }
-  const canRetry = (run.status === "failed" || run.status === "fallback") && (await runCount(sessionId)) < 2;
-  return { status: run.status, steps: run.steps, plan, canRetry };
+  return {
+    status: run.status,
+    steps: run.steps,
+    plan,
+    canRetry: await canRetryRun(run),
+    skipReason: run.status === "skipped" ? (run.error === "quota" ? "quota" : "unavailable") : null,
+  };
 }
 
 export async function setSteps(runId: string, steps: Step[]) {

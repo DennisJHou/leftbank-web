@@ -12,6 +12,7 @@ import { runDailyJobs } from "@/lib/cron";
 import { deleteImage, InvalidImageError, saveImage, validateImage } from "@/lib/storage";
 import { DEFAULT_SITE_CONTENT } from "@/lib/site-content-defaults";
 import { PASSWORD_MIN } from "@/lib/constants";
+import { refreshPublicData } from "@/lib/public-cache";
 import type { FormState } from "@/app/actions/auth";
 
 export async function adminLoginAction(_: FormState, fd: FormData): Promise<FormState> {
@@ -40,6 +41,7 @@ export async function approveUser(userId: string) {
     [userId],
   );
   if (u.status === "pending" || (u.role_teacher && !u.teacher_verified)) after(() => accountApprovedEmail(u.email, u.name));
+  refreshPublicData();
   revalidatePath("/admin/accounts");
 }
 
@@ -47,12 +49,14 @@ export async function suspendUser(userId: string) {
   await requireAdmin();
   await query("update users set status = 'suspended' where id = $1", [userId]);
   await destroyAllSessions(userId);
+  refreshPublicData();
   revalidatePath("/admin/accounts");
 }
 
 export async function restoreUser(userId: string) {
   await requireAdmin();
   await query("update users set status = 'active' where id = $1 and status = 'suspended'", [userId]);
+  refreshPublicData();
   revalidatePath("/admin/accounts");
 }
 
@@ -62,6 +66,7 @@ export async function setStoryStatus(storyId: string, status: "published" | "hid
   await requireAdmin();
   const row = await one<{ user_id: string }>("update stories set status = $2 where id = $1 returning user_id", [storyId, status]);
   revalidatePath("/admin/stories");
+  refreshPublicData();
   revalidatePath("/");
   if (row) revalidatePath(`/alumni/${row.user_id}`);
 }
@@ -91,6 +96,7 @@ export async function saveSiteContent(_: FormState, fd: FormData): Promise<FormS
       [key, value],
     );
   }
+  refreshPublicData();
   revalidatePath("/");
   return { ok: "已儲存，首頁已更新。" };
 }
@@ -114,6 +120,7 @@ export async function uploadHeroImage(_: FormState, fd: FormData): Promise<FormS
     [url],
   );
   await deleteImage(old?.value);
+  refreshPublicData();
   revalidatePath("/");
   revalidatePath("/admin/content");
   return { ok: "主視覺已更新。" };
@@ -124,6 +131,7 @@ export async function removeHeroImage(): Promise<FormState> {
   const old = await one<{ value: string }>("select value from site_content where key = 'hero.image'");
   await query("update site_content set value = '', updated_at = now() where key = 'hero.image'");
   await deleteImage(old?.value);
+  refreshPublicData();
   revalidatePath("/");
   revalidatePath("/admin/content");
   return { ok: "已改回預設插畫。" };

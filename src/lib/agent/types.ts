@@ -95,4 +95,6 @@ export type AgentStatusPayload = {
   steps: Step[];
   plan: ResolvedPlan | null;
   canRetry: boolean;
+  /** 沒有產生報告的原因（status 為 skipped 時）：暫停提供、或本人次數用完 */
+  skipReason?: "unavailable" | "quota" | null;
 };
