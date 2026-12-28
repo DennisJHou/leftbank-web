@@ -11,6 +11,7 @@ export default async function PanelLayout({ children }: { children: React.ReactN
     { href: "/admin/stories", label: "故事管理" },
     { href: "/admin/talks", label: "演講意願" },
     { href: "/admin/requests", label: "提問與咖啡" },
+    { href: "/admin/referrals", label: "轉介與回饋" },
     { href: "/admin/compass", label: "職涯羅盤" },
     { href: "/admin/agent", label: "分流 Agent" },
     { href: "/admin/resources", label: "資源目錄" },
